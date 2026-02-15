@@ -3,6 +3,7 @@ package headers
 import (
 	"bytes"
 	"fmt"
+	"log/slog"
 	"strings"
 )
 
@@ -29,7 +30,7 @@ var rn = []byte("\r\n")
 func ParseHeader(fieldLine []byte) (string, string, error) {
 	parts := bytes.SplitN(fieldLine, []byte(":"), 2)
 	if len(parts) != 2 {
-		return "", "", fmt.Errorf("malformed fieldline")
+		return "", "", fmt.Errorf("malformed field line")
 	}
 	name := parts[0]
 	value := bytes.TrimSpace(parts[1])
@@ -37,6 +38,7 @@ func ParseHeader(fieldLine []byte) (string, string, error) {
 	if bytes.HasSuffix(name, []byte(" ")) {
 		return "", "", fmt.Errorf("malformed fieldline as name contain space before colon")
 	}
+
 	return string(name), string(value), nil
 }
 
@@ -64,9 +66,16 @@ func (h *Headers) Set(name, value string) {
 	}
 }
 
+func (h *Headers) ForEach(cb func(n, v string)) {
+	for n, v := range h.headers {
+		cb(n, v)
+	}
+}
+
 func (h *Headers) Parse(data []byte) (int, bool, error) {
 	read := 0
 	done := false
+	slog.Info("RequestHeader", "header", data)
 	for {
 		idx := bytes.Index(data[read:], rn)
 		if idx == -1 {
@@ -79,6 +88,7 @@ func (h *Headers) Parse(data []byte) (int, bool, error) {
 			break
 		}
 		// fmt.Printf("read line header is %s\n", string(data[read:idx]))
+		fmt.Printf("read line header is %s\n", string(data[read:read+idx]))
 		name, value, err := ParseHeader(data[read : read+idx])
 		if err != nil {
 			return 0, false, err
@@ -92,5 +102,6 @@ func (h *Headers) Parse(data []byte) (int, bool, error) {
 
 		h.Set(name, value)
 	}
+
 	return read, done, nil
 }

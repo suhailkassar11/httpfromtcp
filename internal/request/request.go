@@ -4,18 +4,22 @@ import (
 	"bytes"
 	"fmt"
 	"io"
+
+	"github.com/suhailkassar11/internal/headers"
 )
 
 type parserState string
 
 const (
-	StateInit  parserState = "init"
-	StateDone  parserState = "done"
-	StateError parserState = "error"
+	StateInit    parserState = "init"
+	StateDone    parserState = "done"
+	StateHeaders parserState = "headers"
+	StateError   parserState = "error"
 )
 
 type Request struct {
 	RequestLine RequestLine
+	Headers     headers.Headers
 	State       parserState
 }
 
@@ -70,7 +74,8 @@ func ParseRequestLine(b []byte) (*RequestLine, int, error) {
 
 func NewRequest() *Request {
 	return &Request{
-		State: StateInit,
+		State:   StateInit,
+		Headers: *headers.NewHeaders(),
 	}
 }
 
@@ -78,11 +83,12 @@ func (r *Request) parse(data []byte) (int, error) {
 	read := 0
 outer:
 	for {
+		currentData := data[read:]
 		switch r.State {
 		case StateError:
 			return 0, ErrorRequestInErrorState
 		case StateInit:
-			rl, n, err := ParseRequestLine(data[read:])
+			rl, n, err := ParseRequestLine(currentData)
 			if err != nil {
 				r.State = StateError
 				return 0, err
@@ -93,10 +99,26 @@ outer:
 			r.RequestLine = *rl
 			read += n
 
-			r.State = StateDone
+			r.State = StateHeaders
+		case StateHeaders:
+			n, done, err := r.Headers.Parse(currentData)
 
+			if err != nil {
+				return 0, err
+			}
+
+			if n == 0 {
+				break outer
+			}
+			read += n
+
+			if done {
+				r.State = StateDone
+			}
 		case StateDone:
 			break outer
+		default:
+			panic("somehow we have programmed poorly")
 		}
 	}
 	return read, nil
@@ -118,8 +140,17 @@ func RequestFromReader(reader io.Reader) (*Request, error) {
 		n, err := reader.Read(buf[bufLen:])
 
 		if err != nil {
+			if err == io.EOF {
+				break
+			}
 			return nil, err
 		}
+
+		// n, err := reader.Read(buf[bufLen:])
+
+		// if err != nil {
+		// 	return nil, err
+		// }
 
 		bufLen += n
 		readN, err := request.parse(buf[:bufLen])
